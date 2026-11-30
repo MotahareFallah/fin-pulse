@@ -1,10 +1,12 @@
 """Integration tests against the real PostgreSQL from `make up`.
 
-They skip when the database is unreachable. Every row they create uses the `tst_`
-prefix and is deleted afterwards, so the seeded accounts stay untouched.
+Without the database they skip, or fail when REQUIRE_DB=1 (`make check`). Every row
+they create uses the `tst_` prefix and is deleted afterwards, so the seeded accounts
+stay untouched.
 """
 
 import asyncio
+import os
 import uuid
 
 import asyncpg
@@ -22,14 +24,22 @@ async def _cleanup(pool):
     await pool.execute(r"DELETE FROM accounts WHERE account_id LIKE 'tst\_%'")
 
 
+def _db_unavailable(exc):
+    """Skip locally, but fail when REQUIRE_DB=1 so a missing database cannot hide."""
+    reason = f"postgres is not reachable ({type(exc).__name__}: {exc}); run `make up`"
+    if os.getenv("REQUIRE_DB") == "1":
+        pytest.fail(reason, pytrace=False)
+    pytest.skip(reason)
+
+
 @pytest_asyncio.fixture
 async def pool():
     try:
         p = await asyncpg.create_pool(
             settings.postgres_dsn, min_size=1, max_size=10, timeout=3
         )
-    except (OSError, asyncpg.PostgresError, TimeoutError):
-        pytest.skip("postgres is not reachable (run `make up`)")
+    except (OSError, asyncpg.PostgresError, TimeoutError) as exc:
+        _db_unavailable(exc)
     yield p
     await _cleanup(p)
     await p.close()
