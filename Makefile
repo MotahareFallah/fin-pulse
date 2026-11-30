@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install test lint fmt hooks up down reset psql topics reconcile api worker
+.PHONY: help install test check lint fmt hooks up down reset psql topics reconcile api worker
 
 help: ## Show available commands
 	@grep -E '^[a-z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -48,3 +48,6 @@ api: ## Run the API on port 8010
 
 worker: ## Run a worker (start several terminals to scale)
 	uv run python -m fin_pulse.worker.main
+
+check: ## Run all tests and fail if PostgreSQL is unreachable
+	REQUIRE_DB=1 uv run pytest -q
