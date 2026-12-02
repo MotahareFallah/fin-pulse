@@ -1,5 +1,6 @@
 .DEFAULT_GOAL := help
-.PHONY: help install test check lint fmt hooks up down reset psql topics reconcile api worker
+export UV_VERSION := $(shell uv --version | cut -d' ' -f2)
+.PHONY: help install test check lint fmt hooks up down reset psql topics reconcile api worker app-up app-logs
 
 help: ## Show available commands
 	@grep -E '^[a-z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -27,10 +28,10 @@ up: ## Start Kafka, Postgres and Redis
 	docker compose up -d --wait
 
 down: ## Stop the stack (data is kept)
-	docker compose down
+	docker compose --profile app down
 
 reset: ## Stop the stack and delete all data
-	docker compose down -v
+	docker compose --profile app down -v
 
 psql: ## Open a psql shell
 	docker compose exec postgres psql -U finpulse -d finpulse
@@ -51,3 +52,9 @@ worker: ## Run a worker (start several terminals to scale)
 
 check: ## Run all tests and fail if PostgreSQL is unreachable
 	REQUIRE_DB=1 uv run pytest -q
+
+app-up: ## Build and run the API and worker in containers
+	docker compose --profile app up -d --build --wait
+
+app-logs: ## Follow the API and worker logs
+	docker compose --profile app logs -f api worker
