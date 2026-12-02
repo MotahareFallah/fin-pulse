@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 export UV_VERSION := $(shell uv --version | cut -d' ' -f2)
-.PHONY: help install test check lint fmt hooks up down reset psql topics reconcile api worker app-up app-logs
+.PHONY: help install test check lint fmt hooks up down reset psql topics reconcile api worker app-up app-logs crash-test
 
 help: ## Show available commands
 	@grep -E '^[a-z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -58,3 +58,6 @@ app-up: ## Build and run the API and worker in containers
 
 app-logs: ## Follow the API and worker logs
 	docker compose --profile app logs -f api worker
+
+crash-test: ## Kill the worker mid-backlog and verify exactly-once effect
+	bash scripts/crash_test.sh
