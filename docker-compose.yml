@@ -1,5 +1,22 @@
 name: fin-pulse
 
+# Shared settings of the application containers. They only start with
+# `--profile app`, so a plain `docker compose up` still runs just the infrastructure.
+x-app: &app
+  build:
+    context: .
+    args:
+      UV_VERSION: ${UV_VERSION:-latest}
+  image: fin-pulse:dev
+  profiles: ["app"]
+  restart: on-failure
+  environment:
+    KAFKA_BOOTSTRAP: kafka:19092
+    REDIS_URL: redis://redis:6379/0
+    POSTGRES_DSN: postgresql://finpulse:finpulse@postgres:5432/finpulse
+  mem_limit: 512m
+  cpus: 1
+
 # Host ports 5434 and 6380 avoid the usual 5432/6379 so the stack can run next to
 # other projects. mem_limit and cpus keep benchmark runs reproducible.
 services:
@@ -60,6 +77,26 @@ services:
       retries: 10
     mem_limit: 512m
     cpus: 1
+
+  api:
+    <<: *app
+    command: ["uvicorn", "fin_pulse.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["8010:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      kafka: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "fin_pulse.worker.main"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      postgres: {condition: service_healthy}
 
 volumes:
   pgdata:
