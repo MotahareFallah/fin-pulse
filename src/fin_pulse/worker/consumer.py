@@ -14,7 +14,7 @@ from aiokafka.errors import CommitFailedError
 from aiokafka.structs import OffsetAndMetadata
 
 from fin_pulse.config import settings
-from fin_pulse.worker.handler import run_partition
+from fin_pulse.worker.handler import FailureStreaks, run_partition
 
 log = logging.getLogger(__name__)
 
@@ -36,11 +36,12 @@ async def run(stop: asyncio.Event) -> None:
     await dlq.start()
     await consumer.start()
     log.info("worker started, group=%s", settings.worker_group)
+    streaks = FailureStreaks()
     try:
         while not stop.is_set():
             batch = await consumer.getmany(timeout_ms=1000, max_records=MAX_RECORDS)
             if batch:
-                await _process_and_commit(consumer, batch, pool, dlq)
+                await _process_and_commit(consumer, batch, pool, dlq, streaks)
     finally:
         await consumer.stop()
         await dlq.stop()
@@ -48,10 +49,10 @@ async def run(stop: asyncio.Event) -> None:
         log.info("worker stopped")
 
 
-async def _process_and_commit(consumer, batch, pool, dlq) -> None:
+async def _process_and_commit(consumer, batch, pool, dlq, streaks) -> None:
     tps = list(batch)
     next_offsets = await asyncio.gather(
-        *(run_partition(consumer, tp, batch[tp], pool, dlq) for tp in tps)
+        *(run_partition(consumer, tp, batch[tp], pool, dlq, streaks) for tp in tps)
     )
     offsets = {
         tp: OffsetAndMetadata(nxt, "")
