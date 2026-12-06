@@ -61,6 +61,9 @@ outage.
   the unit tests of the error classification.
 - The log tail captured the late retries only. The early part of the backoff, growing
   from 0.5 seconds, is verified by a unit test, not by this run.
+- Each retry also printed a full traceback in the worker log. Its source is not
+  identified yet (the handler logs only a one-line warning), so the log is noisier
+  than intended during an outage.
 - A Kafka or Redis outage is a separate scenario.
 
 ## Lesson
