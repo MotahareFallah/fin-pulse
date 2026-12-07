@@ -38,7 +38,6 @@ psql: ## Open a psql shell
 
 topics: ## Create the Kafka topics
 	$(KAFKA_TOPICS) --create --if-not-exists --topic fin.events --partitions 6 --replication-factor 1
-	$(KAFKA_TOPICS) --create --if-not-exists --topic fin.events.retry --partitions 6 --replication-factor 1
 	$(KAFKA_TOPICS) --create --if-not-exists --topic fin.events.dlq --partitions 3 --replication-factor 1
 
 reconcile: ## Ledger check, must print 0 rows

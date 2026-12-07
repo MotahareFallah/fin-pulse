@@ -7,6 +7,16 @@ import signal
 from fin_pulse.worker.consumer import run
 
 
+def configure_logging() -> None:
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
+    )
+    # While the database is down, asyncpg's pool logs a traceback about once per
+    # second as it tries to reconnect. The handler already reports every retry in one
+    # line, so only real errors are kept from the pool.
+    logging.getLogger("asyncpg.pool").setLevel(logging.ERROR)
+
+
 async def _main() -> None:
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -16,9 +26,7 @@ async def _main() -> None:
 
 
 def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
-    )
+    configure_logging()
     asyncio.run(_main())
 
 
