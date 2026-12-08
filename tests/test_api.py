@@ -1,5 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 from fin_pulse.api.dedup import IdempotencyGuard
 from fin_pulse.api.deps import get_guard, get_producer
@@ -68,3 +69,54 @@ def test_redis_outage_does_not_stop_ingestion(client, redis, producer):
     redis.down = True
     assert client.post("/events", json=deposit()).status_code == 202
     assert len(producer.sent) == 1
+
+
+def sample(name, **labels):
+    return REGISTRY.get_sample_value(name, labels) or 0.0
+
+
+def ingested(outcome):
+    return sample(
+        "fin_pulse_ingest_total", event_type="deposit.requested", outcome=outcome
+    )
+
+
+def http_count(route, status):
+    return sample(
+        "fin_pulse_http_request_duration_seconds_count",
+        route=route,
+        method="POST",
+        status=status,
+    )
+
+
+def test_ingest_outcomes_are_counted(client):
+    accepted, duplicate = ingested("accepted"), ingested("duplicate")
+    client.post("/events", json=deposit())
+    client.post("/events", json=deposit())
+    assert ingested("accepted") - accepted == 1
+    assert ingested("duplicate") - duplicate == 1
+
+
+def test_queue_failure_is_counted_as_unavailable(client, producer):
+    unavailable = ingested("unavailable")
+    producer.fail = True
+    client.post("/events", json=deposit())
+    assert ingested("unavailable") - unavailable == 1
+
+
+def test_http_duration_is_recorded_per_route_template_and_status(client):
+    ok, invalid = http_count("/events", "202"), http_count("/events", "422")
+    client.post("/events", json=deposit())
+    client.post("/events", json=deposit(amount=-5))
+    assert http_count("/events", "202") - ok == 1
+    assert http_count("/events", "422") - invalid == 1
+
+
+def test_metrics_endpoint_exposes_prometheus_text(client):
+    client.get("/healthz")
+    response = client.get("/metrics")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert "fin_pulse_http_request_duration_seconds_bucket" in response.text
+    assert 'route="/healthz"' in response.text
