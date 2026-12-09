@@ -14,6 +14,7 @@ class Settings:
     topic_events: str = os.getenv("TOPIC_EVENTS", "fin.events")
     topic_dlq: str = os.getenv("TOPIC_DLQ", "fin.events.dlq")
     worker_group: str = os.getenv("WORKER_GROUP", "fin-pulse-workers")
+    worker_metrics_port: int = int(os.getenv("WORKER_METRICS_PORT", "9101"))
 
 
 settings = Settings()
