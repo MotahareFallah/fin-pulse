@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 export UV_VERSION := $(shell uv --version | cut -d' ' -f2)
-.PHONY: help install test check lint fmt hooks up down reset psql topics reconcile api worker app-up app-logs crash-test
+.PHONY: help install test check lint fmt hooks up down reset psql topics reconcile api worker app-up app-logs crash-test worker-metrics
 
 help: ## Show available commands
 	@grep -E '^[a-z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -60,3 +60,6 @@ app-logs: ## Follow the API and worker logs
 
 crash-test: ## Kill the worker mid-backlog and verify exactly-once effect
 	bash scripts/crash_test.sh
+
+worker-metrics: ## Print the metrics of one worker container
+	docker compose --profile app exec -T worker python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:9101/metrics').read().decode())"
