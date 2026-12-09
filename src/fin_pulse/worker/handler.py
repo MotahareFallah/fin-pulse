@@ -13,6 +13,7 @@ Retrying in place blocks the partition, which keeps the events of one account in
 import json
 import logging
 import random
+import time
 from asyncio import sleep
 
 from asyncpg import exceptions as pg_errors
@@ -21,6 +22,7 @@ from pydantic import ValidationError
 from fin_pulse.config import settings
 from fin_pulse.models import parse_event
 from fin_pulse.processing import process_event
+from fin_pulse.worker import metrics
 
 log = logging.getLogger(__name__)
 
@@ -66,18 +68,22 @@ async def handle_message(msg, pool, dlq) -> None:
     try:
         event = parse_event(json.loads(msg.value))
     except (ValueError, TypeError, ValidationError) as exc:
-        await _send_to_dlq(dlq, msg, exc, attempts=1)
+        await _send_to_dlq(dlq, msg, exc, attempts=1, kind="invalid")
         return
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
+        started = time.perf_counter()
         try:
             outcome = await process_event(pool, event)
         except INFRA_ERRORS:
             raise
         except Exception as exc:
             if attempt == MAX_ATTEMPTS:
-                await _send_to_dlq(dlq, msg, exc, attempts=attempt)
+                await _send_to_dlq(
+                    dlq, msg, exc, attempts=attempt, kind="persistent_error"
+                )
                 return
+            metrics.RETRIES.labels("other").inc()
             log.warning(
                 "%s failed (attempt %s of %s): %r",
                 event.event_id,
@@ -87,13 +93,17 @@ async def handle_message(msg, pool, dlq) -> None:
             )
             await sleep(backoff_seconds(attempt))
         else:
+            metrics.PROCESSING_SECONDS.labels(event.type).observe(
+                time.perf_counter() - started
+            )
+            metrics.EVENTS_PROCESSED.labels(event.type, outcome.status).inc()
             log.info(
                 "%s -> %s %s", event.event_id, outcome.status, outcome.reason or ""
             )
             return
 
 
-async def _send_to_dlq(dlq, msg, exc, attempts: int) -> None:
+async def _send_to_dlq(dlq, msg, exc, attempts: int, kind: str) -> None:
     """Park a message that will not succeed, with the reason for a later look."""
     source = f"{msg.topic}:{msg.partition}:{msg.offset}"
     await dlq.send_and_wait(
@@ -106,6 +116,7 @@ async def _send_to_dlq(dlq, msg, exc, attempts: int) -> None:
             ("attempts", str(attempts).encode()),
         ],
     )
+    metrics.DLQ_MESSAGES.labels(kind).inc()
     log.warning("message %s sent to the DLQ after %s attempt(s)", source, attempts)
 
 
@@ -115,6 +126,8 @@ async def run_partition(consumer, tp, messages, pool, dlq, streaks) -> int:
         try:
             await handle_message(msg, pool, dlq)
         except Exception as exc:
+            kind = "infrastructure" if isinstance(exc, INFRA_ERRORS) else "other"
+            metrics.RETRIES.labels(kind).inc()
             delay = backoff_seconds(streaks.failed(tp))
             log.warning(
                 "%s offset=%s: %r, retrying in %.1fs", tp, msg.offset, exc, delay
